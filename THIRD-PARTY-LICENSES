@@ -1,0 +1,54 @@
+This sample does not bundle third-party source code or binaries. The scripts
+download the following software from its official release locations at
+deployment time and verify SHA-256 checksums before installing it. Users are
+responsible for reviewing and complying with these licenses.
+
+================================================================================
+
+frp (frps / frpc)
+https://github.com/fatedier/frp
+License: Apache License 2.0
+Downloaded by: remote-access/setup-frp-server.sh, setup-frp-client.sh,
+               test-frp-link.sh
+
+================================================================================
+
+Prometheus
+https://github.com/prometheus/prometheus
+License: Apache License 2.0
+Downloaded by: monitoring/setup-amp-edge.sh (generated device installer)
+
+================================================================================
+
+node_exporter
+https://github.com/prometheus/node_exporter
+License: Apache License 2.0
+Downloaded by: monitoring/setup-amp-edge.sh (generated device installer)
+
+================================================================================
+
+AWS IAM Roles Anywhere Credential Helper (aws_signing_helper)
+https://github.com/aws/rolesanywhere-credential-helper
+License: Apache License 2.0
+Downloaded by: monitoring/setup-amp-edge.sh (generated device installer)
+
+================================================================================
+
+Prerequisite software (not downloaded or installed by this sample):
+
+JumpServer
+https://github.com/jumpserver/jumpserver
+License: GNU General Public License v3.0
+The sample assumes a JumpServer instance already exists. It only creates AWS
+resources in front of it and does not modify, link to, or redistribute
+JumpServer code.
+
+awscurl (optional, used in verification commands only)
+https://github.com/okigan/awscurl
+License: MIT License
+
+================================================================================
+
+Apache License 2.0 full text: https://www.apache.org/licenses/LICENSE-2.0
+GNU GPL v3.0 full text: https://www.gnu.org/licenses/gpl-3.0.html
+MIT License full text: https://opensource.org/license/mit

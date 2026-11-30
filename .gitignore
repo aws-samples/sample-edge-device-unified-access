@@ -1,0 +1,10 @@
+.DS_Store
+*.log
+# Never commit CA keys, device keys or generated device packages
+*.key
+*.pem
+*.crt
+*.csr
+*.srl
+device-*.tar.gz
+.amp-edge/
