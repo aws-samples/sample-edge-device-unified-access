@@ -1,15 +1,13 @@
 # Sample: Unified Access Platform for Intelligent Vehicle R&D Edge Devices
 
-构建智能汽车研发边缘设备统一接入平台
-
 [![License: MIT-0](https://img.shields.io/badge/License-MIT--0-yellow.svg)](LICENSE)
 
 This sample shows how to give engineers secure, audited remote access to edge devices that have no fixed public IP address, such as road-test vehicles on cellular networks (behind carrier-grade NAT) and lab benches behind corporate NAT, and how to collect host metrics from the same devices without storing long-term AWS access keys on them.
 
-It accompanies the two-part AWS China Blog series:
+It accompanies a two-part blog series published on the AWS China Blog (in Chinese):
 
-1. *构建智能汽车研发边缘设备统一接入平台（一）：基于 Amazon CloudFront、NLB 与 JumpServer 的安全远程运维*
-2. *构建智能汽车研发边缘设备统一接入平台（二）：基于 IAM Roles Anywhere 与 Amazon Managed Service for Prometheus 构建无长期密钥的设备监控*
+1. *Building a Unified Access Platform for Intelligent Vehicle R&D Edge Devices (Part 1): Secure Remote Operations with Amazon CloudFront, Network Load Balancer and JumpServer*
+2. *Building a Unified Access Platform for Intelligent Vehicle R&D Edge Devices (Part 2): Device Monitoring without Long-Term Access Keys Using IAM Roles Anywhere and Amazon Managed Service for Prometheus*
 
 > **Important:** This is sample code, for non-production usage. You should work with your security and legal teams to meet your organizational security, regulatory and compliance requirements before deployment. Deploying this sample creates AWS resources that incur charges.
 
