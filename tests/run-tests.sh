@@ -17,7 +17,7 @@ if command -v shellcheck >/dev/null 2>&1; then
   # shellcheck disable=SC2086
   if shellcheck -S warning $scripts; then echo "  ok    no warnings"; else fail=1; fi
 else
-  echo "  skip  shellcheck not installed (pip install shellcheck-py)"
+  echo "  skip  shellcheck not installed (pip install shellcheck-py==0.11.0.1)"
 fi
 
 echo "==> no hard-coded AWS account IDs or access keys"

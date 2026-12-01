@@ -9,7 +9,7 @@
 #   · 加密由 frp 自带 TLS 完成（frpc transport.tls.enable=true，frps transport.tls.force=true）
 #
 # 自动完成（全部幂等，可重跑续接）:
-#   1. 前置检查（实例 / IGW / 公网子网 / VPC BPA）
+#   1. 前置检查（实例 / IGW / 公网子网 / VPC BPA；BPA 豁免只建在 NLB 公网子网且需确认）
 #   2. NLB 专用安全组 frp-nlb-sg（入站 443 ← 0.0.0.0/0；这是方案唯一的公网开口）
 #   3. 目标组 TCP:7000 → frps 实例（Proxy Protocol v2 关闭、保留客户端 IP 开启）
 #   4. 面向互联网的 NLB + TCP:443 监听器（跨可用区负载均衡开启）
@@ -18,12 +18,14 @@
 #
 # 用法:
 #   bash setup-frp-nlb.sh -i <frps实例ID> [-j <JumpServer安全组ID>] [-r region] [-p profile]
-#                         [-n <NLB名称>] [-l <监听端口>] [-s <公网子网ID,逗号分隔>]
+#                         [-n <NLB名称>] [-l <监听端口>] [-s <公网子网ID,逗号分隔>] [-b]
+#   -b: 开启了 VPC Block Public Access 时不询问、直接为 NLB 公网子网创建子网级豁免（默认询问）
 #   例: bash setup-frp-nlb.sh -i i-0123456789abcdef0 -j sg-0abcdef1234567890
 #
 # 已有同名 NLB（如手工建过的 frp-nlb）会被复用并校正属性，不会重建。
 # 需要的 IAM 权限: ec2:Describe*, ec2:CreateSecurityGroup, ec2:AuthorizeSecurityGroupIngress,
-#   ec2:CreateTags, elasticloadbalancing:*（Describe/Create/Modify/Register/SetSecurityGroups）,
+#   ec2:CreateTags, ec2:DescribeVpcBlockPublicAccess*, ec2:CreateVpcBlockPublicAccessExclusion（仅 BPA 开启时）,
+#   elasticloadbalancing:*（Describe/Create/Modify/Register/SetSecurityGroups）,
 #   sts:GetCallerIdentity
 # ============================================================================
 set -euo pipefail
@@ -40,12 +42,14 @@ CTRL_PORT=7000
 PORT_START=6001
 PORT_END=6299
 SUBNETS=""
+AUTO_BPA=0
 
 usage() {
-  echo "用法: $0 -i <frps实例ID> [-j <JumpServer安全组ID>] [-r region] [-p profile] [-n NLB名] [-l 监听端口] [-s 子网ID,子网ID]"
+  echo "用法: $0 -i <frps实例ID> [-j <JumpServer安全组ID>] [-r region] [-p profile] [-n NLB名] [-l 监听端口] [-s 子网ID,子网ID] [-b]"
+  echo "  -b  区域开启了 VPC Block Public Access 时，不询问直接为 NLB 公网子网创建子网级豁免"
   exit 1
 }
-while getopts "i:j:r:p:n:l:s:h" opt; do
+while getopts "i:j:r:p:n:l:s:bh" opt; do
   case $opt in
     i) INSTANCE_ID=$OPTARG ;;
     j) JMS_SG=$OPTARG ;;
@@ -54,6 +58,7 @@ while getopts "i:j:r:p:n:l:s:h" opt; do
     n) NLB_NAME=$OPTARG ;;
     l) LISTEN_PORT=$OPTARG ;;
     s) SUBNETS=$OPTARG ;;
+    b) AUTO_BPA=1 ;;
     *) usage ;;
   esac
 done
@@ -115,13 +120,39 @@ echo "    公网子网: $SUBNETS"
 BPA=$("${AWS[@]}" ec2 describe-vpc-block-public-access-options "${R[@]}" \
   --query 'VpcBlockPublicAccessOptions.InternetGatewayBlockMode' --output text 2>/dev/null || echo "off")
 if [ "$BPA" != "off" ] && [ "$BPA" != "None" ]; then
-  if ERR=$("${AWS[@]}" ec2 create-vpc-block-public-access-exclusion "${R[@]}" --vpc-id "$VPC" \
-      --internet-gateway-exclusion-mode allow-bidirectional 2>&1); then
-    echo "    BPA 已开启，已为 VPC $VPC 创建豁免"
-  elif grep -q "AlreadyExists" <<< "$ERR"; then
-    echo "    BPA 已开启且 VPC 豁免已存在，继续"
+  # 面向互联网的 NLB 在 BPA 开启时需要豁免。只对 NLB 所在的公网子网建子网级豁免，
+  # 不做 VPC 级豁免；且必须经确认（-b）或交互式回答 y 才创建。
+  NEED=()
+  for SN in ${SUBNETS//,/ }; do
+    EX=$("${AWS[@]}" ec2 describe-vpc-block-public-access-exclusions "${R[@]}" \
+      --query "VpcBlockPublicAccessExclusions[?contains(ResourceArn, '${SN}') && State!='deleted-complete'].ExclusionId" \
+      --output text 2>/dev/null || true)
+    [ -n "$EX" ] && [ "$EX" != "None" ] || NEED+=("$SN")
+  done
+  if [ ${#NEED[@]} -eq 0 ]; then
+    echo "    BPA 已开启（$BPA），所有公网子网已有豁免，继续"
   else
-    echo "!! 该区域开启了 VPC Block Public Access ($BPA)，且豁免创建失败: $ERR"; exit 1
+    echo "    该区域开启了 VPC Block Public Access（$BPA）。以下公网子网需要 allow-bidirectional 豁免，NLB 才能接收公网流量:"
+    printf '      %s\n' "${NEED[@]}"
+    if [ "$AUTO_BPA" != 1 ]; then
+      if [ -t 0 ]; then
+        read -r -p "    为上述子网创建子网级 BPA 豁免？[y/N] " ANS
+        [[ "$ANS" =~ ^[Yy]$ ]] || { echo "!! 未创建豁免，退出。请与网络/安全团队确认后重跑，或加 -b 直接创建"; exit 1; }
+      else
+        echo "!! 非交互式运行且未指定 -b，不自动创建 BPA 豁免。确认后加 -b 重跑"; exit 1
+      fi
+    fi
+    for SN in "${NEED[@]}"; do
+      if ERR=$("${AWS[@]}" ec2 create-vpc-block-public-access-exclusion "${R[@]}" --subnet-id "$SN" \
+          --internet-gateway-exclusion-mode allow-bidirectional \
+          --tag-specifications "ResourceType=vpc-block-public-access-exclusion,Tags=[{Key=Name,Value=${NLB_NAME}}]" 2>&1); then
+        echo "    已为子网 $SN 创建 BPA 豁免（清理时记得删除，见 README 的 Clean up）"
+      elif grep -q "AlreadyExists" <<< "$ERR"; then
+        echo "    子网 $SN 的豁免已存在，继续"
+      else
+        echo "!! 子网 $SN 的 BPA 豁免创建失败: $ERR"; exit 1
+      fi
+    done
   fi
 fi
 

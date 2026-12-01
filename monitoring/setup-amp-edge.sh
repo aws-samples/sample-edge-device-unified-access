@@ -336,7 +336,8 @@ StartLimitIntervalSec=0
 User=${PROM_USER}
 ExecStart=/usr/local/bin/prometheus --agent \\
   --config.file=/etc/prometheus/prometheus.yml \\
-  --storage.agent.path=/var/lib/prometheus-agent
+  --storage.agent.path=/var/lib/prometheus-agent \\
+  --web.listen-address=127.0.0.1:9090
 Restart=always
 RestartSec=30
 [Install]
@@ -406,17 +407,27 @@ RESIL
 systemctl daemon-reload
 
 # 4b) 检测环境残留（EnvironmentFile 会覆盖上面的 drop-in，必须人工处理）
+# 只输出行号和变量名，不输出值：残留里可能有 AWS_SECRET_ACCESS_KEY，
+# 终端回显会进入 JumpServer 会话录像。
+show_aws_var_names() {  # stdin: grep -n 输出；stdout: "    line N: VAR VAR"
+  while IFS=: read -r ln rest; do
+    names=$(grep -oE 'AWS_[A-Z_]+' <<<"$rest" | sort -u | tr '\n' ' ')
+    echo "    line ${ln}: ${names}"
+  done
+}
 CONFLICT=0
 for f in "/etc/default/${PROM_SERVICE}" "/etc/sysconfig/${PROM_SERVICE}"; do
-  if [ -f "$f" ] && grep -nE 'AWS_(PROFILE|SHARED_CREDENTIALS_FILE|ACCESS_KEY_ID|SECRET_ACCESS_KEY|CONFIG_FILE)' "$f" 2>/dev/null; then
-    echo "[!] ⚠️  检测到 $f 中存在 AWS_* 环境残留（上方所列行）"
+  if [ -f "$f" ] && HITS=$(grep -nE 'AWS_(PROFILE|SHARED_CREDENTIALS_FILE|ACCESS_KEY_ID|SECRET_ACCESS_KEY|CONFIG_FILE)' "$f" 2>/dev/null); then
+    echo "[!] ⚠️  检测到 $f 中存在 AWS_* 环境残留（仅显示变量名，不显示值）:"
+    show_aws_var_names <<<"$HITS"
     CONFLICT=1
   fi
 done
-if systemctl cat "${PROM_SERVICE}" 2>/dev/null \
+if HITS=$(systemctl cat "${PROM_SERVICE}" 2>/dev/null \
    | awk '/^# \//{skip = ($0 ~ /amp-edge\.conf/)} !skip' \
-   | grep -nE 'Environment(File)?=.*AWS_'; then
-  echo "[!] ⚠️  检测到 unit 文件中存在 AWS_* 环境定义（上方所列行）"
+   | grep -nE 'Environment(File)?=.*AWS_'); then
+  echo "[!] ⚠️  检测到 unit 文件中存在 AWS_* 环境定义（仅显示变量名，不显示值）:"
+  show_aws_var_names <<<"$HITS"
   CONFLICT=1
 fi
 if [ "$CONFLICT" = 1 ]; then

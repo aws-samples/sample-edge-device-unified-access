@@ -187,9 +187,13 @@ if ! grep -qE '(127\.0\.0\.1|localhost):9100' "$PROM_CFG"; then
 fi
 
 #--- 5) 环境残留（EnvironmentFile 的值会覆盖 drop-in 的 Environment=，把凭证链带偏 -> 403）
+# 只输出行号和变量名，不输出值（残留里可能含 AWS_SECRET_ACCESS_KEY，终端回显会进会话录像）
 for f in "/etc/default/${PROM_SERVICE}" "/etc/sysconfig/${PROM_SERVICE}"; do
-  if [ -f "$f" ] && grep -nE '^[^#]*AWS_(PROFILE|SHARED_CREDENTIALS_FILE|ACCESS_KEY_ID|SECRET_ACCESS_KEY|CONFIG_FILE)' "$f"; then
-    warn "$f 存在 AWS_* 残留（上方所列），请改为 AWS_PROFILE=amp-edge 并删除其余项，否则必 403"
+  if [ -f "$f" ] && HITS=$(grep -nE '^[^#]*AWS_(PROFILE|SHARED_CREDENTIALS_FILE|ACCESS_KEY_ID|SECRET_ACCESS_KEY|CONFIG_FILE)' "$f"); then
+    while IFS=: read -r ln rest; do
+      echo "    line ${ln}: $(grep -oE 'AWS_[A-Z_]+' <<<"$rest" | sort -u | tr '\n' ' ')"
+    done <<<"$HITS"
+    warn "$f 存在 AWS_* 残留（上方仅列变量名），请改为 AWS_PROFILE=amp-edge 并删除其余项，否则必 403"
   fi
 done
 

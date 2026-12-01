@@ -44,7 +44,7 @@ THREAT-MODEL.md                    Threats, mitigations and residual risks
 ## Prerequisites
 
 - An AWS account and a Region where all services are available (the sample was validated in Asia Pacific (Tokyo)). Amazon Managed Service for Prometheus and Amazon Managed Grafana are not available in the AWS China Regions.
-- A VPC with private subnets, a NAT gateway, and at least one public subnet whose default route points to an internet gateway. DNS resolution and DNS hostnames enabled. If VPC Block Public Access is enabled, an exclusion for this VPC.
+- A VPC with private subnets, a NAT gateway, and at least one public subnet whose default route points to an internet gateway. DNS resolution and DNS hostnames enabled. If VPC Block Public Access (BPA) is enabled in the Region, the internet-facing NLB needs an `allow-bidirectional` exclusion; `setup-frp-nlb.sh` detects this, asks for confirmation (or `-b` to skip the prompt) and creates subnet-level exclusions for the NLB public subnets only.
 - In the private subnets: an EC2 instance running [JumpServer](https://github.com/jumpserver/jumpserver) (listening on port 80) and an EC2 instance for frps.
 - AWS CloudShell (recommended) or AWS CLI v2 with credentials for the target account.
 - Devices: Linux with systemd, root access, curl, tar and sha256sum; outbound HTTPS; working DNS and NTP.
@@ -114,6 +114,18 @@ To rotate the token, run `sudo bash remote-access/setup-frp-server.sh --rotate-t
 
 4. Verify data arrives (`up` returns 1), then import Grafana dashboard 1860 (Node Exporter Full).
 
+Device-side listeners are bound to loopback only: node_exporter on `127.0.0.1:9100` and the Prometheus agent on `127.0.0.1:9090`. Neither has authentication, so do not expose them on other interfaces.
+
+### Alerting on silent devices
+
+When a device loses power or network, its series stop arriving; `up == 0` never fires because no sample is written. Alert on absence instead, with one rule per expected device (generate the rules from your fleet inventory):
+
+```promql
+absent_over_time(up{instance="car-001"}[10m])
+```
+
+Amazon Managed Service for Prometheus rejects samples older than one hour, so only short outages are backfilled from the agent WAL; longer offline history needs a separate local store.
+
 For devices that already run a distro-packaged Prometheus, review `monitoring/fix-existing-prometheus.sh` before use: it removes the distro node_exporter package to free port 9100.
 
 ## Security considerations
@@ -128,7 +140,11 @@ Read [THREAT-MODEL.md](THREAT-MODEL.md) before deploying. Key points:
 
 ## Clean up
 
-Remove resources in dependency order: the WAF web ACL association, the NLB listener, load balancer, target group and `frp-nlb-sg`, the CloudFront distribution (disable, then delete), the VPC origin, the remaining security group rules; then the Roles Anywhere profile and trust anchor, the IAM role and policy, and the Grafana and Prometheus workspaces. Deleting the Prometheus workspace permanently deletes its metrics. Destroy the offline CA key according to your key management process.
+Remove resources in dependency order.
+
+AWS side: the WAF web ACL association; the NLB listener, load balancer, target group and `frp-nlb-sg`; any VPC Block Public Access exclusions the NLB script created (`aws ec2 describe-vpc-block-public-access-exclusions`, then `delete-vpc-block-public-access-exclusion --exclusion-id <id>` for each one tagged with the NLB name); the CloudFront distribution (disable, wait for `Deployed`, then delete); the VPC origin; the remaining security group rules on the frps and JumpServer instances; the CloudFront log bucket and WAF log group if you created them. Then the Roles Anywhere profile and trust anchor, the IAM role and policy, and the Grafana and Prometheus workspaces. Deleting the Prometheus workspace permanently deletes its metrics.
+
+Device side: `sudo systemctl disable --now frpc prometheus node_exporter`, then remove `/etc/frp`, `/etc/amp-edge` (device certificate, private key and AWS profile), `/etc/prometheus`, `/var/lib/prometheus-agent`, the systemd units and drop-ins under `/etc/systemd/system/`, and the binaries in `/usr/local/bin`. Delete the device from JumpServer. In CloudShell, remove `~/.amp-edge` and destroy the offline CA key copy according to your key management process.
 
 ## Testing
 
